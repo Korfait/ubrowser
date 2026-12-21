@@ -1,52 +1,118 @@
 package com.example.ubrowser
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
-import org.mozilla.geckoview.GeckoRuntime
-import org.mozilla.geckoview.GeckoSession
-import org.mozilla.geckoview.GeckoView
+import android.widget.TextView
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : Activity() {
-    companion object { var runtime: GeckoRuntime? = null }
-    private lateinit var session: GeckoSession
-    private var canGoBack = false
 
+    @Volatile private var blocked: HashSet<String> = HashSet()
+    private val count = AtomicInteger(0)
+    private lateinit var web: WebView
+    private lateinit var urlBar: EditText
+    private lateinit var counter: TextView
+
+    private val hideAdsCss =
+        "ins.adsbygoogle,.adsbygoogle,[id^='google_ads'],iframe[src*='doubleclick'],iframe[src*='googlesyndication']{display:none!important}"
+
+    private fun isBlocked(host: String?): Boolean {
+        var h = host ?: return false
+        val set = blocked
+        while (true) {
+            if (set.contains(h)) return true
+            val i = h.indexOf('.')
+            if (i < 0 || h.indexOf('.', i + 1) < 0) return false
+            h = h.substring(i + 1)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val geckoView = GeckoView(this)
-        val urlBar = EditText(this).apply {
+
+        Thread {
+            try {
+                val s = HashSet<String>(200000)
+                assets.open("blocklist.txt").bufferedReader().useLines { lines ->
+                    lines.forEach { l ->
+                        val t = l.trim()
+                        if (t.isNotEmpty()) s.add(t)
+                    }
+                }
+                blocked = s
+            } catch (e: Exception) {
+            }
+        }.start()
+
+        urlBar = EditText(this).apply {
             hint = "Buscar o escribir URL"
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_GO
             inputType = InputType.TYPE_TEXT_VARIATION_URI
         }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(urlBar, LinearLayout.LayoutParams(-1, -2))
-            addView(geckoView, LinearLayout.LayoutParams(-1, 0, 1f))
+        counter = TextView(this).apply {
+            text = "\uD83D\uDEE1 0"
+            setPadding(16, 0, 16, 0)
         }
-        setContentView(root)
-
-        if (runtime == null) {
-            runtime = GeckoRuntime.create(applicationContext)
-            runtime!!.webExtensionController.ensureBuiltIn(
-                "resource://android/assets/ubo/", "uBlock0@raymondhill.net"
-            )
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(urlBar, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(counter, LinearLayout.LayoutParams(-2, -2))
         }
 
-        session = GeckoSession()
-        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-                this@MainActivity.canGoBack = canGoBack
+        web = WebView(this)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                if (!request.isForMainFrame && isBlocked(request.url.host)) {
+                    val n = count.incrementAndGet()
+                    runOnUiThread { counter.text = "\uD83D\uDEE1 $n" }
+                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                count.set(0)
+                counter.text = "\uD83D\uDEE1 0"
+                if (url != null) urlBar.setText(url)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                view.evaluateJavascript(
+                    "(function(){var s=document.createElement('style');s.textContent=\"" +
+                        hideAdsCss + "\";document.head.appendChild(s)})()", null
+                )
             }
         }
-        session.open(runtime!!)
-        geckoView.setSession(session)
-        session.loadUri("https://duckduckgo.com")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar, LinearLayout.LayoutParams(-1, -2))
+            addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        setContentView(root)
 
         urlBar.setOnEditorActionListener { v, _, _ ->
             val t = v.text.toString().trim()
@@ -55,13 +121,15 @@ class MainActivity : Activity() {
                 t.contains(".") && !t.contains(" ") -> "https://$t"
                 else -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(t, "UTF-8")
             }
-            session.loadUri(url)
+            web.loadUrl(url)
             true
         }
+
+        web.loadUrl("https://duckduckgo.com")
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (canGoBack) session.goBack() else super.onBackPressed()
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 }

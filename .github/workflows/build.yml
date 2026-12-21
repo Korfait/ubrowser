@@ -14,21 +14,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Descargar uBlock Origin
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Generar lista de bloqueo con filtros de uBlock
         run: |
-          mkdir -p ubo_tmp app/src/main/assets/ubo
-          gh release download --repo gorhill/uBlock --pattern '*firefox*.xpi' --dir ubo_tmp
-          unzip -q "$(ls ubo_tmp/*.xpi | head -1)" -d app/src/main/assets/ubo
-      - name: Fijar version de GeckoView
-        run: |
-          curl -s https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-arm64-v8a/maven-metadata.xml -o meta.xml
-          V=$(grep -o '<version>140\.[^<]*' meta.xml | sed 's/<version>//' | tail -1)
-          echo "GeckoView elegido: $V"
-          test -n "$V"
-          sed -i "s/geckoview-arm64-v8a:+/geckoview-arm64-v8a:$V/" app/build.gradle.kts
-          grep geckoview app/build.gradle.kts
+          mkdir -p app/src/main/assets bl
+          curl -fsSL --retry 3 https://easylist.to/easylist/easylist.txt -o bl/easylist.txt || true
+          curl -fsSL --retry 3 https://easylist.to/easylist/easyprivacy.txt -o bl/easyprivacy.txt || true
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt -o bl/ubo.txt || true
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -o bl/hosts || true
+          {
+            cat bl/easylist.txt bl/easyprivacy.txt bl/ubo.txt 2>/dev/null | grep -oP '^\|\|\K[a-z0-9.-]+(?=\^$)' || true
+            grep -E '^0\.0\.0\.0 ' bl/hosts 2>/dev/null | awk '{print $2}' | grep -v '^0\.0\.0\.0$' || true
+          } | sort -u > app/src/main/assets/blocklist.txt
+          wc -l app/src/main/assets/blocklist.txt
+          test -s app/src/main/assets/blocklist.txt
       - name: Compilar
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
