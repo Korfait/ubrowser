@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "com.example.ubrowser"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.example.ubrowser"
         minSdk = 26
