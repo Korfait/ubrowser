@@ -12,6 +12,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,11 +27,14 @@ class MainActivity : Activity() {
     private val count = AtomicInteger(0)
     @Volatile private var cosmetic: Map<String, List<String>> = emptyMap()
     @Volatile private var pageHost = ""
+    private var torReady = false
+    private val stayInTor = HashSet<String>()
     private lateinit var web: WebView
     private lateinit var urlBar: EditText
     private lateinit var counter: TextView
 
     private val fakeGeo =
+        "window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;" +
         "(function(){if(window.__geo||!navigator.geolocation)return;window.__geo=1;" +
         "function p(){return{coords:{latitude:-48.8767,longitude:-123.3933,accuracy:20,altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:Date.now()}}" +
         "var g=Geolocation.prototype;" +
@@ -90,26 +96,24 @@ class MainActivity : Activity() {
             val pkg = appHosts.entries.firstOrNull {
                 host == it.key || host.endsWith("." + it.key)
             }?.value ?: return false
-            return launch(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))
-        }
-        if (scheme == "intent") {
-            val i = try {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-            } catch (e: Exception) {
-                return true
-            }
-            i.addCategory(Intent.CATEGORY_BROWSABLE)
-            i.component = null
-            i.selector = null
-            if (!launch(i)) {
-                val back = i.getStringExtra("browser_fallback_url")
-                if (back != null && (back.startsWith("https://") || back.startsWith("http://"))) web.loadUrl(back)
-            }
+            if (site(host) in stayInTor) return false
+            android.app.AlertDialog.Builder(this)
+                .setMessage("¿Abrir en la app? La app NO usa este Tor y puede mostrar tu IP real.")
+                .setPositiveButton("Abrir app") { _, _ ->
+                    if (!launch(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))) {
+                        stayInTor.add(site(host))
+                        web.loadUrl(url)
+                    }
+                }
+                .setNegativeButton("Seguir en Tor") { _, _ ->
+                    stayInTor.add(site(host))
+                    web.loadUrl(url)
+                }
+                .show()
             return true
         }
-        if (scheme in listOf("about", "data", "blob", "javascript", "file", "content")) return false
-        launch(Intent(Intent.ACTION_VIEW, uri))
-        return true
+        if (scheme !in listOf("about", "data", "blob", "javascript")) return true
+        return false
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -206,11 +210,25 @@ class MainActivity : Activity() {
                 t.contains(".") && !t.contains(" ") -> "https://$t"
                 else -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(t, "UTF-8")
             }
-            if (!openInApp(url)) web.loadUrl(url)
+            if (torReady) {
+                val onion = Uri.parse(url).host?.endsWith(".onion") == true
+                val target = if (onion && !t.startsWith("https://")) url.replaceFirst("https://", "http://") else url
+                if (!openInApp(target)) web.loadUrl(target)
+            }
             true
         }
 
-        web.loadUrl("https://duckduckgo.com")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            val proxy = ProxyConfig.Builder().addProxyRule("socks://127.0.0.1:9050").build()
+            ProxyController.getInstance().setProxyOverride(proxy, { r -> r.run() }, {
+                runOnUiThread {
+                    torReady = true
+                    web.loadUrl("https://check.torproject.org")
+                }
+            })
+        } else {
+            urlBar.hint = "Este WebView no soporta proxy"
+        }
     }
 
     @Deprecated("Deprecated in Java")
