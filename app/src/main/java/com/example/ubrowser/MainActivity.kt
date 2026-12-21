@@ -28,6 +28,14 @@ class MainActivity : Activity() {
     private lateinit var urlBar: EditText
     private lateinit var counter: TextView
 
+    private val fakeGeo =
+        "(function(){if(window.__geo||!navigator.geolocation)return;window.__geo=1;" +
+        "function p(){return{coords:{latitude:-48.8767,longitude:-123.3933,accuracy:20,altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:Date.now()}}" +
+        "var g=Geolocation.prototype;" +
+        "g.getCurrentPosition=function(ok){setTimeout(function(){ok(p())},100)};" +
+        "g.watchPosition=function(ok){setTimeout(function(){ok(p())},100);return 1};" +
+        "g.clearWatch=function(){}})()"
+
     private val hideAdsCss =
         "ins.adsbygoogle,.adsbygoogle,[id^='google_ads'],iframe[src*='doubleclick'],iframe[src*='googlesyndication']{display:none!important}"
 
@@ -172,9 +180,11 @@ class MainActivity : Activity() {
                 pageHost = Uri.parse(url ?: "").host ?: ""
                 counter.text = "\uD83D\uDEE1 0"
                 if (url != null) urlBar.setText(url)
+                view.evaluateJavascript(fakeGeo, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                view.evaluateJavascript(fakeGeo, null)
                 val css = org.json.JSONObject.quote(hideAdsCss + cssFor(pageHost))
                 view.evaluateJavascript(
                     "(function(){var s=document.createElement('style');s.textContent=" + css + ";document.head.appendChild(s)})()", null
