@@ -16,17 +16,8 @@ jobs:
           gradle-version: "8.13"
       - name: Generar lista de bloqueo con filtros de uBlock
         run: |
-          mkdir -p app/src/main/assets bl
-          curl -fsSL --retry 3 https://easylist.to/easylist/easylist.txt -o bl/easylist.txt || true
-          curl -fsSL --retry 3 https://easylist.to/easylist/easyprivacy.txt -o bl/easyprivacy.txt || true
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt -o bl/ubo.txt || true
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -o bl/hosts || true
-          {
-            cat bl/easylist.txt bl/easyprivacy.txt bl/ubo.txt 2>/dev/null | grep -oP '^\|\|\K[a-z0-9.-]+(?=\^$)' || true
-            grep -E '^0\.0\.0\.0 ' bl/hosts 2>/dev/null | awk '{print $2}' | grep -v '^0\.0\.0\.0$' || true
-          } | sort -u > app/src/main/assets/blocklist.txt
-          wc -l app/src/main/assets/blocklist.txt
-          test -s app/src/main/assets/blocklist.txt
+          mkdir -p app/src/main/assets
+          python3 filtros.py
       - name: Compilar
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

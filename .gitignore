@@ -2,3 +2,4 @@ build/
 .gradle/
 bl/
 app/src/main/assets/blocklist.txt
+app/src/main/assets/cosmetic.txt

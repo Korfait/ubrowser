@@ -22,12 +22,26 @@ class MainActivity : Activity() {
 
     @Volatile private var blocked: HashSet<String> = HashSet()
     private val count = AtomicInteger(0)
+    @Volatile private var cosmetic: Map<String, List<String>> = emptyMap()
+    @Volatile private var pageHost = ""
     private lateinit var web: WebView
     private lateinit var urlBar: EditText
     private lateinit var counter: TextView
 
     private val hideAdsCss =
         "ins.adsbygoogle,.adsbygoogle,[id^='google_ads'],iframe[src*='doubleclick'],iframe[src*='googlesyndication']{display:none!important}"
+
+    private fun site(host: String) = host.split(".").takeLast(2).joinToString(".")
+
+    private fun cssFor(host: String): String {
+        val rules = ArrayList<String>(cosmetic[""] ?: emptyList())
+        var h = host
+        while (h.contains(".")) {
+            cosmetic[h]?.let { rules.addAll(it) }
+            h = h.substringAfter(".")
+        }
+        return rules.joinToString("") { "$it{display:none!important}" }
+    }
 
     private fun isBlocked(host: String?): Boolean {
         var h = host ?: return false
@@ -104,6 +118,11 @@ class MainActivity : Activity() {
                     }
                 }
                 blocked = s
+                cosmetic = assets.open("cosmetic.txt").bufferedReader().useLines { lines ->
+                    lines.map { it.split("\t", limit = 2) }
+                        .filter { it.size == 2 }
+                        .groupBy({ it[0] }, { it[1] })
+                }
             } catch (e: Exception) {
             }
         }.start()
@@ -137,7 +156,7 @@ class MainActivity : Activity() {
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? {
-                if (!request.isForMainFrame && isBlocked(request.url.host)) {
+                if (!request.isForMainFrame && isBlocked(request.url.host) && site(request.url.host ?: "") != site(pageHost)) {
                     val n = count.incrementAndGet()
                     runOnUiThread { counter.text = "\uD83D\uDEE1 $n" }
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -150,14 +169,15 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 count.set(0)
+                pageHost = Uri.parse(url ?: "").host ?: ""
                 counter.text = "\uD83D\uDEE1 0"
                 if (url != null) urlBar.setText(url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                val css = org.json.JSONObject.quote(hideAdsCss + cssFor(pageHost))
                 view.evaluateJavascript(
-                    "(function(){var s=document.createElement('style');s.textContent=\"" +
-                        hideAdsCss + "\";document.head.appendChild(s)})()", null
+                    "(function(){var s=document.createElement('style');s.textContent=" + css + ";document.head.appendChild(s)})()", null
                 )
             }
         }
