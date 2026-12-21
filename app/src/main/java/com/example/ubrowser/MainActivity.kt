@@ -112,6 +112,37 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun toast(msg: String) =
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+
+    private fun download(url: String, userAgent: String, disposition: String?, mime: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            toast("Este tipo de descarga (blob/data) no se puede")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf("android.permission.WRITE_EXTERNAL_STORAGE"), 1)
+            toast("Da el permiso y vuelve a tocar descargar")
+            return
+        }
+        try {
+            val name = android.webkit.URLUtil.guessFileName(url, disposition, mime)
+            val req = android.app.DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setMimeType(mime)
+                .addRequestHeader("User-Agent", userAgent)
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
+            android.webkit.CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            (getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
+            toast("Descargando $name")
+        } catch (e: Exception) {
+            toast("No se pudo descargar")
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -190,6 +221,10 @@ class MainActivity : Activity() {
                     "(function(){var s=document.createElement('style');s.textContent=" + css + ";document.head.appendChild(s)})()", null
                 )
             }
+        }
+
+        web.setDownloadListener { url, userAgent, disposition, mime, _ ->
+            download(url, userAgent, disposition, mime)
         }
 
         val root = LinearLayout(this).apply {
