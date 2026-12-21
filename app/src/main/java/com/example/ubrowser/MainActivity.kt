@@ -2,6 +2,8 @@ package com.example.ubrowser
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.text.InputType
@@ -36,6 +38,56 @@ class MainActivity : Activity() {
             if (i < 0 || h.indexOf('.', i + 1) < 0) return false
             h = h.substring(i + 1)
         }
+    }
+
+    private val appHosts = mapOf(
+        "youtube.com" to "com.google.android.youtube",
+        "youtu.be" to "com.google.android.youtube",
+        "facebook.com" to "com.facebook.katana",
+        "fb.watch" to "com.facebook.katana",
+        "instagram.com" to "com.instagram.android",
+        "tiktok.com" to "com.zhiliaoapp.musically",
+        "wa.me" to "com.whatsapp",
+        "twitter.com" to "com.twitter.android",
+        "x.com" to "com.twitter.android"
+    )
+
+    private fun launch(intent: Intent): Boolean =
+        try {
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+
+    private fun openInApp(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val scheme = uri.scheme ?: return false
+        if (scheme == "http" || scheme == "https") {
+            val host = uri.host ?: return false
+            val pkg = appHosts.entries.firstOrNull {
+                host == it.key || host.endsWith("." + it.key)
+            }?.value ?: return false
+            return launch(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))
+        }
+        if (scheme == "intent") {
+            val i = try {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            } catch (e: Exception) {
+                return true
+            }
+            i.addCategory(Intent.CATEGORY_BROWSABLE)
+            i.component = null
+            i.selector = null
+            if (!launch(i)) {
+                val back = i.getStringExtra("browser_fallback_url")
+                if (back != null && (back.startsWith("https://") || back.startsWith("http://"))) web.loadUrl(back)
+            }
+            return true
+        }
+        if (scheme in listOf("about", "data", "blob", "javascript", "file", "content")) return false
+        launch(Intent(Intent.ACTION_VIEW, uri))
+        return true
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -93,6 +145,9 @@ class MainActivity : Activity() {
                 return super.shouldInterceptRequest(view, request)
             }
 
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && openInApp(request.url.toString())
+
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 count.set(0)
                 counter.text = "\uD83D\uDEE1 0"
@@ -121,7 +176,7 @@ class MainActivity : Activity() {
                 t.contains(".") && !t.contains(" ") -> "https://$t"
                 else -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(t, "UTF-8")
             }
-            web.loadUrl(url)
+            if (!openInApp(url)) web.loadUrl(url)
             true
         }
 
